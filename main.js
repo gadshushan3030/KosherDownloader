@@ -9,6 +9,19 @@ let mainWindow = null;
 const DOWNLOAD_HISTORY_LIMIT = 20;
 const activeDownloads = new Map();
 
+// טקסטים של התהליך הראשי (דיאלוגים מקוריים של המערכת) לפי שפת הממשק
+const SUPPORTED_LANGUAGES = new Set(['he', 'en', 'fr']);
+const DIALOG_TITLES = {
+  he: 'בחירת תיקיית הורדה',
+  en: 'Choose download folder',
+  fr: 'Choisir le dossier de téléchargement',
+};
+
+function getLanguage() {
+  const lang = loadSettings().language;
+  return SUPPORTED_LANGUAGES.has(lang) ? lang : 'he';
+}
+
 // ---------- נתיבי בינארים ----------
 
 function binDir() {
@@ -113,7 +126,7 @@ ipcMain.handle('search', async (_event, query) => {
     .slice(0, 15)
     .map((e) => ({
       id: e.id,
-      title: e.title || 'ללא שם',
+      title: e.title || '',
       channel: e.channel || e.uploader || '',
       duration: e.duration || 0,
     }));
@@ -122,11 +135,12 @@ ipcMain.handle('search', async (_event, query) => {
 // ---------- הורדה ----------
 
 ipcMain.handle('download', async (_event, { id, title }) => {
+  // קודי שגיאה (ERR_*) מתורגמים בצד הממשק לשפה הפעילה
   const videoId = String(id || '').replace(/[^A-Za-z0-9_-]/g, '');
-  if (!videoId) throw new Error('מזהה שיר לא תקין');
-  if (activeDownloads.has(videoId)) throw new Error('השיר כבר נמצא בתהליך הורדה');
+  if (!videoId) throw new Error('ERR_INVALID_ID');
+  if (activeDownloads.has(videoId)) throw new Error('ERR_ALREADY_DOWNLOADING');
 
-  const displayTitle = String(title || '').trim() || 'ללא שם';
+  const displayTitle = String(title || '').trim();
   const outDir = getDownloadDir();
   const startedAt = new Date().toISOString();
 
@@ -225,7 +239,7 @@ ipcMain.handle('download', async (_event, { id, title }) => {
           canceledAt: timestamp,
           updatedAt: timestamp,
         };
-        finish({ state, error: new Error('ההורדה בוטלה') });
+        finish({ state, error: new Error('ERR_CANCELED') });
         return;
       }
 
@@ -252,7 +266,7 @@ ipcMain.handle('download', async (_event, { id, title }) => {
         .split(/\r?\n/)
         .map((line) => line.trim())
         .filter(Boolean)
-        .pop() || (signal ? `ההורדה נעצרה (${signal})` : `ההורדה נכשלה (קוד ${code})`);
+        .pop() || (signal ? `ERR_STOPPED:${signal}` : `ERR_FAILED:${code}`);
 
       const state = {
         id: videoId,
@@ -306,9 +320,17 @@ ipcMain.handle('clear-download-history', async () => {
 
 ipcMain.handle('get-download-dir', async () => getDownloadDir());
 
+ipcMain.handle('set-language', async (_event, lang) => {
+  if (!SUPPORTED_LANGUAGES.has(lang)) return false;
+  const settings = loadSettings();
+  settings.language = lang;
+  saveSettings(settings);
+  return true;
+});
+
 ipcMain.handle('choose-download-dir', async () => {
   const result = await dialog.showOpenDialog(mainWindow, {
-    title: 'בחירת תיקיית הורדה',
+    title: DIALOG_TITLES[getLanguage()],
     properties: ['openDirectory', 'createDirectory'],
     defaultPath: getDownloadDir(),
   });

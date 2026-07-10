@@ -1,3 +1,5 @@
+const { t, getLang, setLang, locale, languages } = window.i18n;
+
 // חיבור דמה לתצוגה מקדימה בדפדפן רגיל (מחוץ ל-Electron); באפליקציה עצמה window.api מגיע מ-preload.js
 if (!window.api) {
   const demoFolder = '/Users/demo/Music/KosherMusic';
@@ -19,13 +21,13 @@ if (!window.api) {
 
   window.api = {
     search: async (q) => [
-      { id: 'demo1', title: `${q} - תוצאה לדוגמה`, channel: 'ערוץ לדוגמה', duration: 245 },
-      { id: 'demo2', title: `${q} - גרסה חיה`, channel: 'ערוץ אחר', duration: 3721 },
-      { id: 'demo3', title: `${q} - ביצוע ווקאלי`, channel: 'אולפן לדוגמה', duration: 198 },
+      { id: 'demo1', title: `${q} - ${t('demoResult1')}`, channel: t('demoChannel1'), duration: 245 },
+      { id: 'demo2', title: `${q} - ${t('demoResult2')}`, channel: t('demoChannel2'), duration: 3721 },
+      { id: 'demo3', title: `${q} - ${t('demoResult3')}`, channel: t('demoChannel3'), duration: 198 },
     ],
     download: (item) => new Promise((resolve, reject) => {
       if (demoDownloads.has(item.id)) {
-        reject(new Error('השיר כבר נמצא בתהליך הורדה'));
+        reject(new Error('ERR_ALREADY_DOWNLOADING'));
         return;
       }
 
@@ -46,7 +48,7 @@ if (!window.api) {
         const active = demoDownloads.get(item.id);
         if (!active) {
           clearInterval(timer);
-          reject(new Error('ההורדה בוטלה'));
+          reject(new Error('ERR_CANCELED'));
           return;
         }
 
@@ -125,6 +127,7 @@ if (!window.api) {
     openDownloadDir: async () => true,
     openPath: async () => true,
     openDownloadedFile: async () => true,
+    setLanguage: async () => true,
     onDownloadState: (callback) => {
       demoListeners.add(callback);
     },
@@ -144,9 +147,44 @@ const clearDownloadsBtn = document.getElementById('clearDownloadsBtn');
 const folderPathEl = document.getElementById('folderPath');
 const chooseFolderBtn = document.getElementById('chooseFolderBtn');
 const openFolderBtn = document.getElementById('openFolderBtn');
+const langSelect = document.getElementById('langSelect');
 
 const downloads = new Map();
 let currentResults = [];
+let lastStatus = null;
+
+// ---- שפה ----
+
+for (const { code, label } of languages) {
+  const option = document.createElement('option');
+  option.value = code;
+  option.textContent = label;
+  langSelect.appendChild(option);
+}
+langSelect.value = getLang();
+
+langSelect.addEventListener('change', () => setLang(langSelect.value));
+
+function applyStaticTranslations() {
+  for (const el of document.querySelectorAll('[data-i18n]')) {
+    el.textContent = t(el.dataset.i18n);
+  }
+  for (const el of document.querySelectorAll('[data-i18n-placeholder]')) {
+    el.placeholder = t(el.dataset.i18nPlaceholder);
+  }
+  for (const el of document.querySelectorAll('[data-i18n-title]')) {
+    el.title = t(el.dataset.i18nTitle);
+  }
+}
+
+document.addEventListener('app-language-changed', () => {
+  applyStaticTranslations();
+  renderResults(currentResults);
+  if (currentResults.length) resultsSection.hidden = false;
+  renderDownloads();
+  if (lastStatus) setStatus(lastStatus.key, lastStatus.params, lastStatus.isError);
+  window.api.setLanguage(getLang());
+});
 
 // ---- תיקיית הורדה ----
 
@@ -178,7 +216,7 @@ function formatTimestamp(value) {
   if (!value) return '';
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return '';
-  return new Intl.DateTimeFormat('he-IL', {
+  return new Intl.DateTimeFormat(locale(), {
     day: '2-digit',
     month: '2-digit',
     hour: '2-digit',
@@ -186,9 +224,30 @@ function formatTimestamp(value) {
   }).format(date);
 }
 
-function setStatus(text, isError = false) {
-  statusEl.textContent = text;
+function setStatus(key, params = null, isError = false) {
+  lastStatus = key ? { key, params, isError } : null;
+  statusEl.textContent = key ? t(key, params || undefined) : '';
   statusEl.classList.toggle('error', isError);
+}
+
+// הודעות שגיאה מהתהליך הראשי מגיעות כקודים כדי שיוצגו בשפת הממשק
+function translateError(raw) {
+  const text = String(raw || '');
+  const match = text.match(/ERR_[A-Z_]+(?::[\w-]+)?/);
+  if (!match) return text;
+  const [code, detail] = match[0].split(':');
+  switch (code) {
+    case 'ERR_CANCELED': return t('errCanceled');
+    case 'ERR_ALREADY_DOWNLOADING': return t('errAlreadyDownloading');
+    case 'ERR_INVALID_ID': return t('errInvalidId');
+    case 'ERR_STOPPED': return t('errStopped', { signal: detail || '' });
+    case 'ERR_FAILED': return t('errFailedCode', { code: detail || '' });
+    default: return text;
+  }
+}
+
+function isCanceledError(err) {
+  return String(err?.message || '').includes('ERR_CANCELED');
 }
 
 function isActiveStatus(status) {
@@ -198,31 +257,31 @@ function isActiveStatus(status) {
 function getDownloadMeta(entry) {
   switch (entry.status) {
     case 'starting':
-      return { label: 'מכין הורדה', chip: 'active', detail: 'מתחיל לעבד את השיר' };
+      return { label: t('preparing'), chip: 'active', detail: t('preparingDetail') };
     case 'downloading':
-      return { label: 'יורד עכשיו', chip: 'active', detail: `${Math.floor(entry.percent || 0)}% הושלם` };
+      return { label: t('downloadingNow'), chip: 'active', detail: t('percentDone', { percent: Math.floor(entry.percent || 0) }) };
     case 'converting':
-      return { label: 'ממיר ל-MP3', chip: 'active', detail: 'ההורדה הסתיימה, מתבצעת המרה' };
+      return { label: t('convertingLabel'), chip: 'active', detail: t('convertingDetail') };
     case 'completed':
       return {
-        label: 'נשמר בהצלחה',
+        label: t('savedLabel'),
         chip: 'success',
-        detail: entry.completedAt ? `נשמר ב-${formatTimestamp(entry.completedAt)}` : 'הקובץ מוכן לפתיחה',
+        detail: entry.completedAt ? t('savedAt', { time: formatTimestamp(entry.completedAt) }) : t('fileReady'),
       };
     case 'canceled':
       return {
-        label: 'בוטל',
+        label: t('canceledLabel'),
         chip: 'muted',
-        detail: entry.canceledAt ? `בוטל ב-${formatTimestamp(entry.canceledAt)}` : 'ההורדה הופסקה',
+        detail: entry.canceledAt ? t('canceledAt', { time: formatTimestamp(entry.canceledAt) }) : t('downloadStopped'),
       };
     case 'error':
       return {
-        label: 'נכשל',
+        label: t('failedLabel'),
         chip: 'danger',
-        detail: entry.error || 'ההורדה נכשלה. אפשר לנסות שוב.',
+        detail: entry.error ? translateError(entry.error) : t('failedDetail'),
       };
     default:
-      return { label: 'מוכן', chip: 'muted', detail: '' };
+      return { label: t('readyLabel'), chip: 'muted', detail: '' };
   }
 }
 
@@ -263,7 +322,7 @@ searchForm.addEventListener('submit', async (e) => {
   if (!query) return;
 
   searchBtn.disabled = true;
-  setStatus('מחפש...');
+  setStatus('searching');
   resultsList.innerHTML = '';
   resultsSection.hidden = true;
 
@@ -272,15 +331,15 @@ searchForm.addEventListener('submit', async (e) => {
     currentResults = results;
 
     if (!results.length) {
-      setStatus('לא נמצאו תוצאות. נסו ניסוח אחר.');
+      setStatus('noResults');
     } else {
-      setStatus(`${results.length} תוצאות מוכנות להורדה`);
+      setStatus('resultsReady', { count: results.length });
       searchSection.classList.add('compact');
       renderResults(results);
       resultsSection.hidden = false;
     }
   } catch (err) {
-    setStatus('החיפוש נכשל. בדקו את חיבור האינטרנט ונסו שוב.', true);
+    setStatus('searchFailed', null, true);
     console.error(err);
   } finally {
     searchBtn.disabled = false;
@@ -305,7 +364,7 @@ function renderResults(results) {
 
     const title = document.createElement('div');
     title.className = 'result-title';
-    title.textContent = item.title;
+    title.textContent = item.title || t('untitled');
 
     const badge = document.createElement('span');
     badge.className = 'result-badge';
@@ -327,7 +386,7 @@ function renderResults(results) {
 
     const btn = document.createElement('button');
     btn.className = 'download-btn';
-    btn.textContent = 'הורדה';
+    btn.textContent = t('download');
     btn.addEventListener('click', () => startDownload(item));
 
     const progress = document.createElement('div');
@@ -354,6 +413,7 @@ function syncResultItem(id) {
 
   btn.disabled = false;
   btn.className = 'download-btn';
+  btn.textContent = t('download');
   bar.style.width = '0%';
   bar.classList.remove('done');
   badge.hidden = true;
@@ -364,10 +424,10 @@ function syncResultItem(id) {
   const meta = getDownloadMeta(entry);
 
   if (entry.status === 'completed') {
-    btn.textContent = 'הורד שוב';
+    btn.textContent = t('downloadAgain');
     btn.classList.add('secondary');
     badge.hidden = false;
-    badge.textContent = 'כבר נשמר';
+    badge.textContent = t('alreadySaved');
     badge.classList.add('success');
     bar.style.width = '100%';
     bar.classList.add('done');
@@ -375,24 +435,24 @@ function syncResultItem(id) {
   }
 
   if (entry.status === 'error') {
-    btn.textContent = 'נסו שוב';
+    btn.textContent = t('tryAgain');
     btn.classList.add('error');
     badge.hidden = false;
-    badge.textContent = 'נכשל';
+    badge.textContent = t('failedLabel');
     badge.classList.add('danger');
     return;
   }
 
   if (entry.status === 'canceled') {
-    btn.textContent = 'הורדה מחדש';
+    btn.textContent = t('redownload');
     badge.hidden = false;
-    badge.textContent = 'בוטל';
+    badge.textContent = t('canceledLabel');
     badge.classList.add('muted');
     return;
   }
 
   if (isActiveStatus(entry.status)) {
-    btn.textContent = entry.status === 'converting' ? 'ממיר...' : `${Math.floor(entry.percent || 0)}%`;
+    btn.textContent = entry.status === 'converting' ? t('convertingBtn') : `${Math.floor(entry.percent || 0)}%`;
     btn.classList.add('downloading');
     btn.disabled = true;
     badge.hidden = false;
@@ -421,7 +481,7 @@ async function startDownload(item) {
   try {
     await window.api.download({ id: item.id, title: item.title });
   } catch (err) {
-    if (err && err.message === 'ההורדה בוטלה') return;
+    if (isCanceledError(err)) return;
 
     const current = findDownloadEntry(item.id);
     if (!current || isActiveStatus(current.status)) {
@@ -429,7 +489,7 @@ async function startDownload(item) {
         id: item.id,
         title: item.title,
         status: 'error',
-        error: err?.message || 'ההורדה נכשלה. נסו שוב.',
+        error: err?.message || t('errDownloadFailed'),
         updatedAt: new Date().toISOString(),
       });
     }
@@ -457,17 +517,21 @@ function renderDownloads() {
   const problemCount = entries.filter((entry) => entry.status === 'error' || entry.status === 'canceled').length;
 
   if (!entries.length) {
-    downloadsSummaryEl.textContent = 'עדיין אין הורדות. כשתתחילו, הכל יופיע כאן.';
-    downloadsListEl.innerHTML = '<li class="downloads-empty">כשתתחילו להוריד, תראו כאן התקדמות חיה, ביטול, פתיחת קובץ וניסיון חוזר.</li>';
+    downloadsSummaryEl.textContent = t('downloadsEmptySummary');
+    const emptyItem = document.createElement('li');
+    emptyItem.className = 'downloads-empty';
+    emptyItem.textContent = t('downloadsEmptyHint');
+    downloadsListEl.innerHTML = '';
+    downloadsListEl.appendChild(emptyItem);
     return;
   }
 
   if (activeCount) {
-    downloadsSummaryEl.textContent = `${activeCount} הורדות פעילות עכשיו · ${completedCount} קבצים כבר נשמרו`;
+    downloadsSummaryEl.textContent = t('summaryActive', { active: activeCount, completed: completedCount });
   } else if (problemCount) {
-    downloadsSummaryEl.textContent = `${problemCount} הורדות דורשות תשומת לב · אפשר לנסות שוב בלחיצה אחת`;
+    downloadsSummaryEl.textContent = t('summaryProblems', { problems: problemCount });
   } else {
-    downloadsSummaryEl.textContent = `${completedCount} קבצים אחרונים מוכנים לפתיחה`;
+    downloadsSummaryEl.textContent = t('summaryCompleted', { completed: completedCount });
   }
 
   downloadsListEl.innerHTML = '';
@@ -486,7 +550,7 @@ function renderDownloads() {
 
     const title = document.createElement('div');
     title.className = 'download-title';
-    title.textContent = entry.title || 'ללא שם';
+    title.textContent = entry.title || t('untitled');
 
     const detail = document.createElement('div');
     detail.className = 'download-detail';
@@ -518,7 +582,7 @@ function renderDownloads() {
     if (entry.status === 'error' && entry.error) {
       const errorText = document.createElement('div');
       errorText.className = 'download-error';
-      errorText.textContent = entry.error;
+      errorText.textContent = translateError(entry.error);
       li.appendChild(errorText);
     }
 
@@ -528,13 +592,13 @@ function renderDownloads() {
     if (isActiveStatus(entry.status)) {
       const cancelBtn = document.createElement('button');
       cancelBtn.className = 'mini-btn danger';
-      cancelBtn.textContent = 'ביטול';
+      cancelBtn.textContent = t('cancel');
       cancelBtn.addEventListener('click', () => cancelDownload(entry.id));
       actions.appendChild(cancelBtn);
     } else {
       const retryBtn = document.createElement('button');
       retryBtn.className = 'mini-btn';
-      retryBtn.textContent = entry.status === 'completed' ? 'הורד שוב' : 'נסה שוב';
+      retryBtn.textContent = entry.status === 'completed' ? t('downloadAgain') : t('retry');
       retryBtn.addEventListener('click', () => retryDownload(entry.id));
       actions.appendChild(retryBtn);
     }
@@ -542,13 +606,13 @@ function renderDownloads() {
     if (entry.filePath) {
       const openFileBtn = document.createElement('button');
       openFileBtn.className = 'mini-btn';
-      openFileBtn.textContent = 'הצג קובץ';
+      openFileBtn.textContent = t('showFile');
       openFileBtn.addEventListener('click', () => window.api.openDownloadedFile(entry.filePath));
       actions.appendChild(openFileBtn);
     } else if (entry.dir) {
       const openDirBtn = document.createElement('button');
       openDirBtn.className = 'mini-btn';
-      openDirBtn.textContent = 'פתח תיקייה';
+      openDirBtn.textContent = t('openDir');
       openDirBtn.addEventListener('click', () => window.api.openPath(entry.dir));
       actions.appendChild(openDirBtn);
     }
@@ -582,5 +646,7 @@ async function loadDownloadHistory() {
   syncAllResultItems();
 }
 
+applyStaticTranslations();
+window.api.setLanguage(getLang());
 refreshFolder();
 loadDownloadHistory();

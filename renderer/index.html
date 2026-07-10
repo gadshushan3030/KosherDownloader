@@ -9,23 +9,25 @@
 <body>
   <header class="topbar">
     <div class="brand">
-      <span class="brand-name">מוזיקה כשרה</span>
-      <span class="brand-sub">האזנה נקייה · טקסט בלבד · ללא וידאו וללא תמונות</span>
+      <span class="brand-name" data-i18n="brandName">מוזיקה כשרה</span>
+      <span class="brand-sub" data-i18n="brandSub">האזנה נקייה · טקסט בלבד · ללא וידאו וללא תמונות</span>
     </div>
+    <select class="lang-select" id="langSelect" aria-label="Language / Langue / שפה"></select>
   </header>
 
   <main class="content">
     <section class="search-section" id="searchSection">
-      <h1 class="hero-title">איזה שיר תרצו להוריד?</h1>
+      <h1 class="hero-title" data-i18n="heroTitle">איזה שיר תרצו להוריד?</h1>
       <form class="search-box" id="searchForm">
         <input
           type="text"
           id="searchInput"
+          data-i18n-placeholder="searchPlaceholder"
           placeholder="חיפוש שיר, זמר או אלבום..."
           autocomplete="off"
           autofocus
         >
-        <button type="submit" id="searchBtn">חיפוש</button>
+        <button type="submit" id="searchBtn" data-i18n="searchBtn">חיפוש</button>
       </form>
       <div class="status" id="status"></div>
     </section>
@@ -38,14 +40,14 @@
       <aside class="downloads-panel" id="downloadsPanel">
         <div class="downloads-head">
           <div>
-            <h2 class="downloads-title">מרכז הורדות</h2>
-            <p class="downloads-summary" id="downloadsSummary">עדיין אין הורדות. כשתתחילו, הכל יופיע כאן.</p>
+            <h2 class="downloads-title" data-i18n="downloadsTitle">מרכז הורדות</h2>
+            <p class="downloads-summary" id="downloadsSummary" data-i18n="downloadsEmptySummary">עדיין אין הורדות. כשתתחילו, הכל יופיע כאן.</p>
           </div>
-          <button class="ghost-btn" id="clearDownloadsBtn" hidden>ניקוי היסטוריה</button>
+          <button class="ghost-btn" id="clearDownloadsBtn" data-i18n="clearHistory" hidden>ניקוי היסטוריה</button>
         </div>
 
         <ul class="downloads-list" id="downloadsList">
-          <li class="downloads-empty" id="downloadsEmpty">
+          <li class="downloads-empty" id="downloadsEmpty" data-i18n="downloadsEmptyHint">
             כשתתחילו להוריד, תראו כאן התקדמות חיה, ביטול, פתיחת קובץ וניסיון חוזר.
           </li>
         </ul>
@@ -55,15 +57,16 @@
 
   <footer class="bottombar">
     <div class="folder-info">
-      <span class="folder-label">תיקיית הורדה:</span>
-      <span class="folder-path" id="folderPath" title="פתיחת התיקייה">...</span>
+      <span class="folder-label" data-i18n="folderLabel">תיקיית הורדה:</span>
+      <span class="folder-path" id="folderPath" data-i18n-title="openFolder" title="פתיחת התיקייה">...</span>
     </div>
     <div class="folder-actions">
-      <button class="ghost-btn" id="openFolderBtn">פתיחת התיקייה</button>
-      <button class="ghost-btn" id="chooseFolderBtn">שינוי תיקייה</button>
+      <button class="ghost-btn" id="openFolderBtn" data-i18n="openFolder">פתיחת התיקייה</button>
+      <button class="ghost-btn" id="chooseFolderBtn" data-i18n="changeFolder">שינוי תיקייה</button>
     </div>
   </footer>
 
+  <script src="i18n.js"></script>
   <script src="app.js"></script>
 </body>
 </html>
