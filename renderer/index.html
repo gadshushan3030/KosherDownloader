@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+  <meta charset="UTF-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self'; script-src 'self'; img-src 'none'; media-src 'none'; connect-src 'none'">
+  <title>KosherMusic</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-name">מוזיקה כשרה</span>
+      <span class="brand-sub">האזנה נקייה · טקסט בלבד · ללא וידאו וללא תמונות</span>
+    </div>
+  </header>
+
+  <main class="content">
+    <section class="search-section" id="searchSection">
+      <h1 class="hero-title">איזה שיר תרצו להוריד?</h1>
+      <form class="search-box" id="searchForm">
+        <input
+          type="text"
+          id="searchInput"
+          placeholder="חיפוש שיר, זמר או אלבום..."
+          autocomplete="off"
+          autofocus
+        >
+        <button type="submit" id="searchBtn">חיפוש</button>
+      </form>
+      <div class="status" id="status"></div>
+    </section>
+
+    <section class="results" id="results" hidden>
+      <ul class="results-list" id="resultsList"></ul>
+    </section>
+  </main>
+
+  <footer class="bottombar">
+    <div class="folder-info">
+      <span class="folder-label">תיקיית הורדה:</span>
+      <span class="folder-path" id="folderPath" title="פתיחת התיקייה">...</span>
+    </div>
+    <div class="folder-actions">
+      <button class="ghost-btn" id="openFolderBtn">פתיחת התיקייה</button>
+      <button class="ghost-btn" id="chooseFolderBtn">שינוי תיקייה</button>
+    </div>
+  </footer>
+
+  <script src="app.js"></script>
+</body>
+</html>
