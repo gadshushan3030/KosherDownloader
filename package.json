@@ -1,0 +1,70 @@
+{
+  "name": "kosher-music-downloader",
+  "productName": "KosherMusic",
+  "version": "1.0.0",
+  "description": "הורדת שירים מיוטיוב ללא תמונות וללא וידאו - טקסט בלבד",
+  "main": "main.js",
+  "author": "Gad Shushan",
+  "license": "Apache-2.0",
+  "scripts": {
+    "start": "electron .",
+    "fetch-binaries": "node scripts/fetch-binaries.js",
+    "build:mac": "node scripts/fetch-binaries.js mac && electron-builder --mac",
+    "build:win": "node scripts/fetch-binaries.js win && electron-builder --win",
+    "build:all": "node scripts/fetch-binaries.js all && electron-builder --mac --win",
+    "share:whatsapp": "bash scripts/share-whatsapp.command"
+  },
+  "devDependencies": {
+    "electron": "^33.0.0",
+    "electron-builder": "^25.0.0"
+  },
+  "build": {
+    "appId": "com.koshermusic.app",
+    "productName": "KosherMusic",
+    "directories": {
+      "output": "dist"
+    },
+    "files": [
+      "main.js",
+      "preload.js",
+      "renderer/**"
+    ],
+    "mac": {
+      "target": [
+        {
+          "target": "dmg",
+          "arch": [
+            "arm64"
+          ]
+        }
+      ],
+      "category": "public.app-category.music",
+      "extraResources": [
+        {
+          "from": "bin/mac",
+          "to": "bin"
+        }
+      ]
+    },
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "extraResources": [
+        {
+          "from": "bin/win",
+          "to": "bin"
+        }
+      ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true
+    }
+  }
+}
