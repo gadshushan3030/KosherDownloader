@@ -6,6 +6,9 @@ const { isBlocked } = require('./content-filter');
 
 let mainWindow = null;
 
+const DOWNLOAD_HISTORY_LIMIT = 20;
+const activeDownloads = new Map();
+
 // ---------- נתיבי בינארים ----------
 
 function binDir() {
@@ -50,6 +53,36 @@ function getDownloadDir() {
   return fallback;
 }
 
+// ---------- היסטוריית הורדות ----------
+
+function downloadHistoryPath() {
+  return path.join(app.getPath('userData'), 'downloads.json');
+}
+
+function loadDownloadHistory() {
+  try {
+    const data = JSON.parse(fs.readFileSync(downloadHistoryPath(), 'utf8'));
+    return Array.isArray(data) ? data : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveDownloadHistory(history) {
+  fs.writeFileSync(downloadHistoryPath(), JSON.stringify(history, null, 2));
+}
+
+function rememberDownload(entry) {
+  const history = loadDownloadHistory().filter((item) => item && item.id !== entry.id);
+  history.unshift(entry);
+  saveDownloadHistory(history.slice(0, DOWNLOAD_HISTORY_LIMIT));
+}
+
+function emitDownloadState(state) {
+  if (!mainWindow || mainWindow.isDestroyed()) return;
+  mainWindow.webContents.send('download-state', state);
+}
+
 // ---------- חיפוש ----------
 
 function runYtdlp(args, timeoutMs = 60000) {
@@ -88,12 +121,14 @@ ipcMain.handle('search', async (_event, query) => {
 
 // ---------- הורדה ----------
 
-const activeDownloads = new Map();
-
-ipcMain.handle('download', async (event, { id, title }) => {
+ipcMain.handle('download', async (_event, { id, title }) => {
   const videoId = String(id || '').replace(/[^A-Za-z0-9_-]/g, '');
   if (!videoId) throw new Error('מזהה שיר לא תקין');
+  if (activeDownloads.has(videoId)) throw new Error('השיר כבר נמצא בתהליך הורדה');
+
+  const displayTitle = String(title || '').trim() || 'ללא שם';
   const outDir = getDownloadDir();
+  const startedAt = new Date().toISOString();
 
   return new Promise((resolve, reject) => {
     const args = [
@@ -110,41 +145,160 @@ ipcMain.handle('download', async (event, { id, title }) => {
       '--windows-filenames',
       '-o', path.join(outDir, '%(title).120s.%(ext)s'),
     ];
-    const proc = spawn(ytdlpPath(), args);
-    activeDownloads.set(videoId, proc);
 
+    const proc = spawn(ytdlpPath(), args);
+    const active = { proc, canceled: false };
+    activeDownloads.set(videoId, active);
+
+    let settled = false;
+    let lastPercent = 0;
+    let converting = false;
     let lastError = '';
-    proc.stdout.on('data', (chunk) => {
-      const text = chunk.toString();
-      const match = text.match(/\[download\]\s+([\d.]+)%/);
-      if (match && !event.sender.isDestroyed()) {
-        event.sender.send('download-progress', { id: videoId, percent: parseFloat(match[1]) });
-      }
-      if (/\[ExtractAudio\]/.test(text) && !event.sender.isDestroyed()) {
-        event.sender.send('download-progress', { id: videoId, percent: 100, converting: true });
-      }
-    });
-    proc.stderr.on('data', (chunk) => {
-      lastError += chunk.toString();
-    });
-    proc.on('close', (code) => {
+    let finalFilePath = '';
+
+    const pushState = (patch) => {
+      emitDownloadState({
+        id: videoId,
+        title: displayTitle,
+        dir: outDir,
+        startedAt,
+        updatedAt: new Date().toISOString(),
+        percent: lastPercent,
+        converting,
+        ...patch,
+      });
+    };
+
+    const finish = ({ state, response, error }) => {
+      if (settled) return;
+      settled = true;
       activeDownloads.delete(videoId);
-      if (code === 0) {
-        resolve({ ok: true, dir: outDir });
+      rememberDownload(state);
+      emitDownloadState(state);
+      if (error) {
+        reject(error);
       } else {
-        reject(new Error(lastError.split('\n').filter(Boolean).pop() || `ההורדה נכשלה (קוד ${code})`));
+        resolve(response);
       }
+    };
+
+    const handleOutput = (chunk, includeInErrorBuffer = false) => {
+      const text = chunk.toString();
+      if (includeInErrorBuffer) lastError += text;
+
+      for (const line of text.split(/\r?\n/).filter(Boolean)) {
+        const progressMatch = line.match(/\[download\]\s+([\d.]+)%/);
+        if (progressMatch) {
+          lastPercent = Math.min(100, parseFloat(progressMatch[1]) || 0);
+          pushState({ status: 'downloading', percent: lastPercent });
+        }
+
+        const extractMatch = line.match(/\[ExtractAudio\]\s+Destination:\s+(.+)/);
+        if (extractMatch) {
+          finalFilePath = extractMatch[1].trim();
+        }
+
+        if (/\[ExtractAudio\]/.test(line)) {
+          converting = true;
+          lastPercent = 100;
+          pushState({ status: 'converting', percent: 100, converting: true });
+        }
+      }
+    };
+
+    pushState({ status: 'starting', percent: 0 });
+
+    proc.stdout.on('data', (chunk) => handleOutput(chunk));
+    proc.stderr.on('data', (chunk) => handleOutput(chunk, true));
+
+    proc.on('close', (code, signal) => {
+      const timestamp = new Date().toISOString();
+
+      if (active.canceled) {
+        const state = {
+          id: videoId,
+          title: displayTitle,
+          dir: outDir,
+          status: 'canceled',
+          percent: lastPercent,
+          startedAt,
+          canceledAt: timestamp,
+          updatedAt: timestamp,
+        };
+        finish({ state, error: new Error('ההורדה בוטלה') });
+        return;
+      }
+
+      if (code === 0) {
+        const state = {
+          id: videoId,
+          title: displayTitle,
+          dir: outDir,
+          filePath: finalFilePath || '',
+          status: 'completed',
+          percent: 100,
+          startedAt,
+          completedAt: timestamp,
+          updatedAt: timestamp,
+        };
+        finish({
+          state,
+          response: { ok: true, dir: outDir, filePath: finalFilePath || '' },
+        });
+        return;
+      }
+
+      const message = lastError
+        .split(/\r?\n/)
+        .map((line) => line.trim())
+        .filter(Boolean)
+        .pop() || (signal ? `ההורדה נעצרה (${signal})` : `ההורדה נכשלה (קוד ${code})`);
+
+      const state = {
+        id: videoId,
+        title: displayTitle,
+        dir: outDir,
+        status: 'error',
+        percent: lastPercent,
+        error: message,
+        startedAt,
+        failedAt: timestamp,
+        updatedAt: timestamp,
+      };
+      finish({ state, error: new Error(message) });
     });
+
     proc.on('error', (err) => {
-      activeDownloads.delete(videoId);
-      reject(err);
+      const timestamp = new Date().toISOString();
+      const state = {
+        id: videoId,
+        title: displayTitle,
+        dir: outDir,
+        status: 'error',
+        percent: lastPercent,
+        error: err.message,
+        startedAt,
+        failedAt: timestamp,
+        updatedAt: timestamp,
+      };
+      finish({ state, error: err });
     });
   });
 });
 
 ipcMain.handle('cancel-download', async (_event, id) => {
-  const proc = activeDownloads.get(id);
-  if (proc) proc.kill();
+  const active = activeDownloads.get(id);
+  if (active) {
+    active.canceled = true;
+    active.proc.kill();
+  }
+  return true;
+});
+
+ipcMain.handle('get-download-history', async () => loadDownloadHistory());
+
+ipcMain.handle('clear-download-history', async () => {
+  saveDownloadHistory([]);
   return true;
 });
 
@@ -170,14 +324,32 @@ ipcMain.handle('open-download-dir', async () => {
   return true;
 });
 
+ipcMain.handle('open-path', async (_event, targetPath) => {
+  const resolvedPath = String(targetPath || '').trim();
+  if (!resolvedPath) return false;
+  await shell.openPath(resolvedPath);
+  return true;
+});
+
+ipcMain.handle('open-downloaded-file', async (_event, filePath) => {
+  const targetPath = String(filePath || '').trim();
+  if (!targetPath) return false;
+  if (fs.existsSync(targetPath)) {
+    shell.showItemInFolder(targetPath);
+    return true;
+  }
+  await shell.openPath(path.dirname(targetPath));
+  return true;
+});
+
 // ---------- חלון ----------
 
 function createWindow() {
   mainWindow = new BrowserWindow({
-    width: 1000,
-    height: 720,
+    width: 1160,
+    height: 760,
     minWidth: 760,
-    minHeight: 540,
+    minHeight: 560,
     backgroundColor: '#0a0a0a',
     title: 'KosherMusic',
     webPreferences: {
