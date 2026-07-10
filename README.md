@@ -27,6 +27,16 @@ npm run fetch-binaries   # מוריד yt-dlp + ffmpeg לפלטפורמה הנו�
 npm start
 ```
 
+## שליחת קובץ ההתקנה בוואטסאפ (מק)
+
+שתי דרכים, אותה פעולה:
+
+- לחיצה כפולה על הקובץ `scripts/share-whatsapp.command` בפיינדר
+- או בטרמינל: `npm run share:whatsapp`
+
+הסקריפט מעתיק את קובץ ההתקנה האחרון מ-`dist/` ללוח ההעתקה ופותח את וואטסאפ.
+נשאר רק להיכנס לשיחה הרצויה וללחוץ Cmd+V - הקובץ ייצורף לשליחה.
+
 ## בניית קובצי התקנה
 
 ```bash
@@ -47,5 +57,7 @@ npm run build:win    # יוצר מתקין KosherMusic Setup.exe בתיקיית 
 - `renderer/` - הממשק (HTML/CSS/JS), עברית RTL, ללא תמונות
 - `scripts/fetch-binaries.js` - הורדת yt-dlp + ffmpeg לפי פלטפורמה
 - `scripts/preview-server.js` - שרת תצוגה מקדימה לפיתוח בלבד
+- `scripts/share-whatsapp.command` - שליחת קובץ ההתקנה בוואטסאפ בלחיצה כפולה
+- `build/icon.icns`, `build/icon.png` - אייקון האפליקציה (מק וווינדוז; בווינדוז ההמרה ל-ico אוטומטית בזמן הבנייה)
 
 </div>

@@ -11,7 +11,8 @@
     "fetch-binaries": "node scripts/fetch-binaries.js",
     "build:mac": "node scripts/fetch-binaries.js mac && electron-builder --mac",
     "build:win": "node scripts/fetch-binaries.js win && electron-builder --win",
-    "build:all": "node scripts/fetch-binaries.js all && electron-builder --mac --win"
+    "build:all": "node scripts/fetch-binaries.js all && electron-builder --mac --win",
+    "share:whatsapp": "bash scripts/share-whatsapp.command"
   },
   "devDependencies": {
     "electron": "^33.0.0",
