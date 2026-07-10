@@ -9,7 +9,8 @@ let mainWindow = null;
 
 function binDir() {
   if (app.isPackaged) return path.join(process.resourcesPath, 'bin');
-  return path.join(__dirname, 'bin', process.platform === 'win32' ? 'win' : 'mac');
+  const dir = process.platform === 'win32' ? 'win' : `mac-${process.arch === 'arm64' ? 'arm64' : 'x64'}`;
+  return path.join(__dirname, 'bin', dir);
 }
 
 function ytdlpPath() {
