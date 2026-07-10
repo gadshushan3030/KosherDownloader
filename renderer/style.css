@@ -34,7 +34,6 @@ body {
     radial-gradient(circle at top right, rgba(255, 255, 255, 0.06), transparent 22%),
     linear-gradient(180deg, #0c0c0c, #060606 62%);
   color: var(--text);
-  direction: rtl;
   display: flex;
   flex-direction: column;
   overflow: hidden;
@@ -50,10 +49,31 @@ input {
 /* ---- פס עליון ---- */
 
 .topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
   padding: 22px 36px 16px;
   border-bottom: 1px solid var(--border);
   flex-shrink: 0;
   backdrop-filter: blur(14px);
+}
+
+.lang-select {
+  background: rgba(20, 20, 20, 0.96);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  font-size: 13px;
+  padding: 8px 12px;
+  cursor: pointer;
+  outline: none;
+  transition: border-color 0.2s;
+}
+
+.lang-select:hover,
+.lang-select:focus {
+  border-color: var(--border-strong);
 }
 
 .brand {
@@ -124,7 +144,7 @@ input {
   font-size: 16px;
   padding: 15px 20px;
   outline: none;
-  text-align: right;
+  text-align: start;
   transition: border-color 0.2s, box-shadow 0.2s;
 }
 
@@ -190,7 +210,7 @@ input {
 .results {
   min-height: 0;
   overflow-y: auto;
-  padding-left: 4px;
+  padding-inline-end: 4px;
 }
 
 .results::-webkit-scrollbar,
@@ -233,7 +253,7 @@ input {
 .result-info {
   flex: 1;
   min-width: 0;
-  text-align: right;
+  text-align: start;
 }
 
 .result-title-row {
@@ -346,7 +366,7 @@ input {
 .progress-bar {
   position: absolute;
   bottom: 0;
-  right: 0;
+  inset-inline-start: 0;
   height: 3px;
   width: 0%;
   background: var(--accent);
@@ -397,7 +417,7 @@ input {
   gap: 12px;
   overflow-y: auto;
   min-height: 0;
-  padding-left: 4px;
+  padding-inline-end: 4px;
 }
 
 .downloads-empty {

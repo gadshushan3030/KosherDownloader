@@ -11,6 +11,7 @@ contextBridge.exposeInMainWorld('api', {
   openDownloadDir: () => ipcRenderer.invoke('open-download-dir'),
   openPath: (targetPath) => ipcRenderer.invoke('open-path', targetPath),
   openDownloadedFile: (filePath) => ipcRenderer.invoke('open-downloaded-file', filePath),
+  setLanguage: (lang) => ipcRenderer.invoke('set-language', lang),
   onDownloadState: (callback) => {
     ipcRenderer.on('download-state', (_event, data) => callback(data));
   },
