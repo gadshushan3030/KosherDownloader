@@ -2,12 +2,13 @@
 // הסינון קבוע ואינו ניתן לכיבוי מתוך האפליקציה.
 // להרחבת הרשימה: מוסיפים מילה למערך המתאים ושומרים.
 
-// מילים באנגלית - נבדקות כמילים שלמות (לא יחסמו מילים תמימות שמכילות אותן)
+// מילים באנגלית - נבדקות כתחילית של מילה: "sex" חוסם גם sexy, sexyy, sexual,
+// אבל לא מילים שהמונח מופיע באמצען (Essex יעבור). כך נתפסות גם הטיות ואיותים מוזרים.
 const BLOCKED_ENGLISH = [
-  'sex', 'sexy', 'porn', 'porno', 'xxx', 'nsfw', 'explicit',
-  'nude', 'naked', 'erotic', 'erotica', 'sensual', 'seductive',
-  'twerk', 'twerking', 'bikini', 'lingerie', 'stripper', 'striptease',
-  'hentai', 'hot girl', 'hot girls', 'belly dance', 'belly dancer',
+  'sex', 'porn', 'xxx', 'nsfw', 'explicit',
+  'nude', 'nudi', 'naked', 'erotic', 'sensual', 'seduc',
+  'twerk', 'bikini', 'lingerie', 'stripper', 'striptease',
+  'hentai', 'hot girl', 'belly danc',
 ];
 
 // מילים בעברית - נבדקות כרצף (כדי לתפוס גם הטיות: "סקסי", "חשפנית" וכו')
@@ -15,7 +16,7 @@ const BLOCKED_HEBREW = [
   'סקס', 'עירום', 'עירומ', 'חשפנ', 'ארוטי', 'פורנו', 'ביקיני', 'ריקודי בטן',
 ];
 
-const englishPattern = new RegExp(`\\b(?:${BLOCKED_ENGLISH.join('|')})\\b`, 'i');
+const englishPattern = new RegExp(`\\b(?:${BLOCKED_ENGLISH.join('|')})`, 'i');
 
 // סימוני גיל כמו "18+" או "+18"
 const agePattern = /(?:^|[^\d])18\s*\+|\+\s*18(?:[^\d]|$)/;
