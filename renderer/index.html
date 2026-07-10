@@ -30,9 +30,27 @@
       <div class="status" id="status"></div>
     </section>
 
-    <section class="results" id="results" hidden>
-      <ul class="results-list" id="resultsList"></ul>
-    </section>
+    <div class="workspace">
+      <section class="results" id="results" hidden>
+        <ul class="results-list" id="resultsList"></ul>
+      </section>
+
+      <aside class="downloads-panel" id="downloadsPanel">
+        <div class="downloads-head">
+          <div>
+            <h2 class="downloads-title">מרכז הורדות</h2>
+            <p class="downloads-summary" id="downloadsSummary">עדיין אין הורדות. כשתתחילו, הכל יופיע כאן.</p>
+          </div>
+          <button class="ghost-btn" id="clearDownloadsBtn" hidden>ניקוי היסטוריה</button>
+        </div>
+
+        <ul class="downloads-list" id="downloadsList">
+          <li class="downloads-empty" id="downloadsEmpty">
+            כשתתחילו להוריד, תראו כאן התקדמות חיה, ביטול, פתיחת קובץ וניסיון חוזר.
+          </li>
+        </ul>
+      </aside>
+    </div>
   </main>
 
   <footer class="bottombar">
