@@ -21,6 +21,7 @@
   "build": {
     "appId": "com.koshermusic.app",
     "productName": "KosherMusic",
+    "artifactName": "${productName}-${version}-${arch}.${ext}",
     "directories": {
       "output": "dist"
     },
@@ -34,14 +35,15 @@
         {
           "target": "dmg",
           "arch": [
-            "arm64"
+            "arm64",
+            "x64"
           ]
         }
       ],
       "category": "public.app-category.music",
       "extraResources": [
         {
-          "from": "bin/mac",
+          "from": "bin/mac-${arch}",
           "to": "bin"
         }
       ]

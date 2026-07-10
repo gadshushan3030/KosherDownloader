@@ -11,15 +11,26 @@ const https = require('https');
 const ROOT = path.join(__dirname, '..');
 
 const TARGETS = {
+  // yt-dlp_macos הוא בינארי אוניברסלי (אינטל + Apple Silicon), ffmpeg נפרד לכל ארכיטקטורה
   mac: [
     {
       url: 'https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp_macos',
-      dest: 'bin/mac/yt-dlp',
+      dest: 'bin/mac-arm64/yt-dlp',
       exec: true,
     },
     {
-      url: `https://github.com/eugeneware/ffmpeg-static/releases/latest/download/ffmpeg-darwin-${process.arch === 'arm64' ? 'arm64' : 'x64'}`,
-      dest: 'bin/mac/ffmpeg',
+      url: 'https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp_macos',
+      dest: 'bin/mac-x64/yt-dlp',
+      exec: true,
+    },
+    {
+      url: 'https://github.com/eugeneware/ffmpeg-static/releases/latest/download/ffmpeg-darwin-arm64',
+      dest: 'bin/mac-arm64/ffmpeg',
+      exec: true,
+    },
+    {
+      url: 'https://github.com/eugeneware/ffmpeg-static/releases/latest/download/ffmpeg-darwin-x64',
+      dest: 'bin/mac-x64/ffmpeg',
       exec: true,
     },
   ],
