@@ -2,6 +2,7 @@ const { app, BrowserWindow, ipcMain, dialog, shell } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const { spawn, execFile } = require('child_process');
+const { isBlocked } = require('./content-filter');
 
 let mainWindow = null;
 
@@ -63,8 +64,9 @@ function runYtdlp(args, timeoutMs = 60000) {
 ipcMain.handle('search', async (_event, query) => {
   const q = String(query || '').trim();
   if (!q) return [];
+  // מבקשים יותר תוצאות מהנדרש כדי שיישארו מספיק אחרי סינון התוכן
   const stdout = await runYtdlp([
-    `ytsearch15:${q}`,
+    `ytsearch25:${q}`,
     '--flat-playlist',
     '--dump-single-json',
     '--no-warnings',
@@ -74,6 +76,8 @@ ipcMain.handle('search', async (_event, query) => {
   // טקסט בלבד - שום תמונה ממוזערת לא עוברת לממשק
   return (data.entries || [])
     .filter((e) => e && e.id)
+    .filter((e) => !isBlocked(e.title, e.channel, e.uploader, e.description))
+    .slice(0, 15)
     .map((e) => ({
       id: e.id,
       title: e.title || 'ללא שם',
