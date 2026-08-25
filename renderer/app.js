@@ -131,6 +131,7 @@ if (!window.api) {
     onDownloadState: (callback) => {
       demoListeners.add(callback);
     },
+    onEngineState: () => {},
   };
 }
 
@@ -152,6 +153,8 @@ const langSelect = document.getElementById('langSelect');
 const downloads = new Map();
 let currentResults = [];
 let lastStatus = null;
+// האם שורת הסטטוס שייכת כרגע להודעה על מנוע ההורדה
+let engineStatusActive = false;
 
 // ---- שפה ----
 
@@ -182,7 +185,11 @@ document.addEventListener('app-language-changed', () => {
   renderResults(currentResults);
   if (currentResults.length) resultsSection.hidden = false;
   renderDownloads();
-  if (lastStatus) setStatus(lastStatus.key, lastStatus.params, lastStatus.isError);
+  if (lastStatus) {
+    const wasEngineStatus = engineStatusActive;
+    setStatus(lastStatus.key, lastStatus.params, lastStatus.isError);
+    engineStatusActive = wasEngineStatus;
+  }
   window.api.setLanguage(getLang());
 });
 
@@ -225,9 +232,16 @@ function formatTimestamp(value) {
 }
 
 function setStatus(key, params = null, isError = false) {
+  engineStatusActive = false;
   lastStatus = key ? { key, params, isError } : null;
   statusEl.textContent = key ? t(key, params || undefined) : '';
   statusEl.classList.toggle('error', isError);
+}
+
+// עדכון המנוע רץ ברקע, אז הוא תופס את שורת הסטטוס רק אם היא פנויה
+function setEngineStatus(key, isError = false) {
+  setStatus(key, null, isError);
+  engineStatusActive = true;
 }
 
 // הודעות שגיאה מהתהליך הראשי מגיעות כקודים כדי שיוצגו בשפת הממשק
@@ -242,6 +256,14 @@ function translateError(raw) {
     case 'ERR_INVALID_ID': return t('errInvalidId');
     case 'ERR_STOPPED': return t('errStopped', { signal: detail || '' });
     case 'ERR_FAILED': return t('errFailedCode', { code: detail || '' });
+    case 'ERR_DOWNLOAD_FAILED': return t('errDownloadFailed');
+    case 'ERR_FORBIDDEN': return t('errForbidden');
+    case 'ERR_BOT_CHECK': return t('errBotCheck');
+    case 'ERR_UNAVAILABLE': return t('errUnavailable');
+    case 'ERR_NO_JS_RUNTIME': return t('errNoJsRuntime');
+    case 'ERR_FFMPEG': return t('errFfmpeg');
+    case 'ERR_ENGINE_MISSING': return t('errEngineMissing');
+    case 'ERR_TIMEOUT': return t('errTimeout');
     default: return text;
   }
 }
@@ -635,6 +657,18 @@ clearDownloadsBtn.addEventListener('click', async () => {
 
 window.api.onDownloadState((entry) => {
   upsertDownload(entry);
+});
+
+window.api.onEngineState((state) => {
+  const status = state && state.status;
+  const canShow = !lastStatus || engineStatusActive;
+  if (status === 'updating') {
+    if (canShow) setEngineStatus('engineUpdating');
+  } else if (status === 'update-failed') {
+    if (canShow) setEngineStatus('engineUpdateFailed', true);
+  } else if (engineStatusActive) {
+    setStatus(null);
+  }
 });
 
 async function loadDownloadHistory() {

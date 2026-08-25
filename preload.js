@@ -15,4 +15,7 @@ contextBridge.exposeInMainWorld('api', {
   onDownloadState: (callback) => {
     ipcRenderer.on('download-state', (_event, data) => callback(data));
   },
+  onEngineState: (callback) => {
+    ipcRenderer.on('engine-state', (_event, data) => callback(data));
+  },
 });
