@@ -35,7 +35,7 @@ jobs:
         run: npm run fetch-binaries mac
 
       - name: בניית DMG לאינטל ול-Apple Silicon
-        run: npx electron-builder --mac dmg --x64 --arm64
+        run: npx electron-builder --mac dmg --x64 --arm64 --publish never
 
       - name: בדיקת חתימה ומבנה
         run: |

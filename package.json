@@ -33,6 +33,7 @@
       "content-filter.js",
       "renderer/**"
     ],
+    "afterPack": "scripts/adhoc-sign.js",
     "mac": {
       "target": [
         {
