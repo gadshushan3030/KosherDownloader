@@ -1,0 +1,54 @@
+name: בניית גרסת מק
+
+# בונה קובצי התקנה למק על מריץ macOS אמיתי (dmg דורש כלים של אפל שלא קיימים
+# בלינוקס). הקבצים מחכים להורדה בלשונית Actions בסיום הריצה.
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+      - 'claude/**'
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-latest
+    timeout-minutes: 40
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: התקנת תלויות
+        run: npm ci
+
+      - name: בדיקות
+        run: npm test
+
+      - name: הורדת yt-dlp ו-ffmpeg
+        run: npm run fetch-binaries mac
+
+      - name: בניית DMG לאינטל ול-Apple Silicon
+        run: npx electron-builder --mac dmg --x64 --arm64 --publish never
+
+      - name: בדיקת חתימה ומבנה
+        run: |
+          for app in dist/mac*/KosherMusic.app; do
+            echo "--- $app"
+            file "$app/Contents/MacOS/KosherMusic"
+            codesign -dv "$app" 2>&1 || echo "(לא חתום)"
+          done
+          ls -lh dist/*.dmg
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: KosherMusic-mac-dmg
+          path: dist/*.dmg
+          if-no-files-found: error
+          retention-days: 30

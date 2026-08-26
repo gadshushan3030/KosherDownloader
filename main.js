@@ -1,12 +1,14 @@
 const { app, BrowserWindow, ipcMain, dialog, shell } = require('electron');
 const path = require('path');
 const fs = require('fs');
-const { spawn, execFile } = require('child_process');
 const { isBlocked } = require('./content-filter');
+const ytdlp = require('./ytdlp');
 
 let mainWindow = null;
 
 const DOWNLOAD_HISTORY_LIMIT = 20;
+// שומרים רק את סוף הפלט של השגיאות - שם נמצאת השורה שמסבירה את הכישלון
+const MAX_ERROR_BYTES = 64 * 1024;
 const activeDownloads = new Map();
 
 // טקסטים של התהליך הראשי (דיאלוגים מקוריים של המערכת) לפי שפת הממשק
@@ -20,22 +22,6 @@ const DIALOG_TITLES = {
 function getLanguage() {
   const lang = loadSettings().language;
   return SUPPORTED_LANGUAGES.has(lang) ? lang : 'he';
-}
-
-// ---------- נתיבי בינארים ----------
-
-function binDir() {
-  if (app.isPackaged) return path.join(process.resourcesPath, 'bin');
-  const dir = process.platform === 'win32' ? 'win' : `mac-${process.arch === 'arm64' ? 'arm64' : 'x64'}`;
-  return path.join(__dirname, 'bin', dir);
-}
-
-function ytdlpPath() {
-  return path.join(binDir(), process.platform === 'win32' ? 'yt-dlp.exe' : 'yt-dlp');
-}
-
-function ffmpegDir() {
-  return binDir();
 }
 
 // ---------- הגדרות (תיקיית הורדה) ----------
@@ -96,26 +82,56 @@ function emitDownloadState(state) {
   mainWindow.webContents.send('download-state', state);
 }
 
-// ---------- חיפוש ----------
+// ---------- שגיאות ----------
 
-function runYtdlp(args, timeoutMs = 60000) {
-  return new Promise((resolve, reject) => {
-    execFile(ytdlpPath(), args, { timeout: timeoutMs, maxBuffer: 32 * 1024 * 1024 }, (err, stdout, stderr) => {
-      if (err) return reject(new Error(stderr || err.message));
-      resolve(stdout);
-    });
-  });
+// שגיאות שסביר שיסתדרו בניסיון נוסף עם הגדרות אחרות (חסימה של יוטיוב)
+const RETRYABLE_ERROR = /http error 403|\bforbidden\b|nsig|signature|throttl|unable to download (video data|webpage|api page|player)|fragment|failed to extract|player response|js challenge|javascript runtime|requested format is not available|not a bot/i;
+// שגיאות סופיות - הסרטון עצמו לא זמין, ניסיון נוסף רק יבזבז זמן
+const FINAL_ERROR = /video unavailable|this video is not available|private video|members[- ]only|removed by the uploader|has been terminated|available in your country|sign in to confirm your age|age[- ]restricted/i;
+
+function lastMeaningfulLine(text) {
+  return String(text || '')
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean)
+    .pop() || '';
 }
+
+function shouldRetry(text) {
+  const value = String(text || '');
+  return !FINAL_ERROR.test(value) && RETRYABLE_ERROR.test(value);
+}
+
+// קודי שגיאה (ERR_*) מתורגמים בצד הממשק לשפה הפעילה
+function classifyError(text) {
+  const value = String(text || '');
+  if (FINAL_ERROR.test(value)) return 'ERR_UNAVAILABLE';
+  if (/sign in to confirm/i.test(value)) return 'ERR_BOT_CHECK';
+  if (/http error 403|\bforbidden\b/i.test(value)) return 'ERR_FORBIDDEN';
+  if (/javascript runtime|js runtime/i.test(value)) return 'ERR_NO_JS_RUNTIME';
+  if (/ffmpeg|postprocessing/i.test(value)) return 'ERR_FFMPEG';
+  return '';
+}
+
+async function describeError(text) {
+  const code = classifyError(text);
+  // 403 בלי סביבת JS זמינה הוא כמעט תמיד תוצאה של החוסר הזה, ולא של יוטיוב
+  if ((code === 'ERR_FORBIDDEN' || code === 'ERR_BOT_CHECK') && !(await ytdlp.resolveJsRuntime())) {
+    return 'ERR_NO_JS_RUNTIME';
+  }
+  return code || lastMeaningfulLine(text) || 'ERR_DOWNLOAD_FAILED';
+}
+
+// ---------- חיפוש ----------
 
 ipcMain.handle('search', async (_event, query) => {
   const q = String(query || '').trim();
   if (!q) return [];
   // מבקשים יותר תוצאות מהנדרש כדי שיישארו מספיק אחרי סינון התוכן
-  const stdout = await runYtdlp([
+  const stdout = await ytdlp.run([
     `ytsearch25:${q}`,
     '--flat-playlist',
     '--dump-single-json',
-    '--no-warnings',
     '--skip-download',
   ]);
   const data = JSON.parse(stdout);
@@ -134,8 +150,98 @@ ipcMain.handle('search', async (_event, query) => {
 
 // ---------- הורדה ----------
 
+/**
+ * סדר הניסיונות. הראשון משאיר ל-yt-dlp לבחור לקוח בעצמו, ואם יוטיוב חוסם
+ * עוברים ללקוחות אחרים. שמות לקוח שיוסרו בעתיד רק יזכו לאזהרה ויידלגו,
+ * אז הרשימה לא תשבור גרסאות חדשות של yt-dlp.
+ */
+const DOWNLOAD_ATTEMPTS = [
+  [],
+  ['--extractor-args', 'youtube:player_client=default,tv,mweb'],
+  ['--extractor-args', 'youtube:player_client=tv_simply,ios,android_vr,web_safari'],
+];
+
+function downloadArgs(videoId, outDir, extraArgs) {
+  return [
+    `https://www.youtube.com/watch?v=${videoId}`,
+    '-f', 'bestaudio/best',
+    '-x',
+    '--audio-format', 'mp3',
+    '--audio-quality', '0',
+    '--embed-metadata',
+    '--ffmpeg-location', ytdlp.ffmpegDir(),
+    '--no-playlist',
+    '--newline',
+    '--windows-filenames',
+    '-o', path.join(outDir, '%(title).120s.%(ext)s'),
+    ...extraArgs,
+  ];
+}
+
+function runDownloadAttempt({ videoId, outDir, extraArgs, active, onProgress }) {
+  return ytdlp.start(downloadArgs(videoId, outDir, extraArgs)).then((proc) => new Promise((resolve) => {
+    active.proc = proc;
+
+    let errorText = '';
+    let filePath = '';
+
+    const handleOutput = (chunk, includeInErrorBuffer) => {
+      const text = chunk.toString();
+      if (includeInErrorBuffer) {
+        errorText = `${errorText}${text}`.slice(-MAX_ERROR_BYTES);
+      }
+
+      for (const line of text.split(/\r?\n/).filter(Boolean)) {
+        const progressMatch = line.match(/\[download\]\s+([\d.]+)%/);
+        if (progressMatch) {
+          onProgress({
+            status: 'downloading',
+            percent: Math.min(100, parseFloat(progressMatch[1]) || 0),
+          });
+        }
+
+        const extractMatch = line.match(/\[ExtractAudio\]\s+Destination:\s+(.+)/);
+        if (extractMatch) {
+          filePath = extractMatch[1].trim();
+        }
+
+        if (/\[ExtractAudio\]/.test(line)) {
+          onProgress({ status: 'converting', percent: 100, converting: true });
+        }
+      }
+    };
+
+    let settled = false;
+    const settle = (result) => {
+      if (settled) return;
+      settled = true;
+      active.proc = null;
+      resolve(result);
+    };
+
+    proc.stdout.on('data', (chunk) => handleOutput(chunk, false));
+    proc.stderr.on('data', (chunk) => handleOutput(chunk, true));
+
+    proc.on('error', (err) => settle({ ok: false, error: err.message }));
+
+    // ביטול נענה מיד ביציאת התהליך. 'close' מחכה לסגירת הצינורות, ותהליך בן
+    // ששרד (למשל ffmpeg) יכול להחזיק אותם פתוחים ולהשאיר את הממשק תקוע.
+    proc.on('exit', () => {
+      if (active.canceled) settle({ ok: false, canceled: true });
+    });
+
+    proc.on('close', (code, signal) => {
+      if (active.canceled) return settle({ ok: false, canceled: true });
+      if (code === 0) return settle({ ok: true, filePath });
+      settle({
+        ok: false,
+        error: errorText || (signal ? `ERR_STOPPED:${signal}` : `ERR_FAILED:${code}`),
+      });
+    });
+  })).catch((err) => ({ ok: false, error: err.message }));
+}
+
 ipcMain.handle('download', async (_event, { id, title }) => {
-  // קודי שגיאה (ERR_*) מתורגמים בצד הממשק לשפה הפעילה
   const videoId = String(id || '').replace(/[^A-Za-z0-9_-]/g, '');
   if (!videoId) throw new Error('ERR_INVALID_ID');
   if (activeDownloads.has(videoId)) throw new Error('ERR_ALREADY_DOWNLOADING');
@@ -143,168 +249,122 @@ ipcMain.handle('download', async (_event, { id, title }) => {
   const displayTitle = String(title || '').trim();
   const outDir = getDownloadDir();
   const startedAt = new Date().toISOString();
+  const active = { proc: null, canceled: false };
+  activeDownloads.set(videoId, active);
 
-  return new Promise((resolve, reject) => {
-    const args = [
-      `https://www.youtube.com/watch?v=${videoId}`,
-      '-f', 'bestaudio/best',
-      '-x',
-      '--audio-format', 'mp3',
-      '--audio-quality', '0',
-      '--embed-metadata',
-      '--ffmpeg-location', ffmpegDir(),
-      '--no-playlist',
-      '--no-warnings',
-      '--newline',
-      '--windows-filenames',
-      '-o', path.join(outDir, '%(title).120s.%(ext)s'),
-    ];
+  let percent = 0;
+  let converting = false;
 
-    const proc = spawn(ytdlpPath(), args);
-    const active = { proc, canceled: false };
-    activeDownloads.set(videoId, active);
+  const emit = (patch) => {
+    if (typeof patch.percent === 'number') percent = patch.percent;
+    if (typeof patch.converting === 'boolean') converting = patch.converting;
+    emitDownloadState({
+      id: videoId,
+      title: displayTitle,
+      dir: outDir,
+      startedAt,
+      updatedAt: new Date().toISOString(),
+      percent,
+      converting,
+      ...patch,
+    });
+  };
 
-    let settled = false;
-    let lastPercent = 0;
-    let converting = false;
+  const finalize = (state) => {
+    rememberDownload(state);
+    emitDownloadState(state);
+    return state;
+  };
+
+  try {
+    emit({ status: 'starting', percent: 0 });
+
     let lastError = '';
-    let finalFilePath = '';
+    for (let attempt = 0; attempt < DOWNLOAD_ATTEMPTS.length; attempt += 1) {
+      if (active.canceled) break;
 
-    const pushState = (patch) => {
-      emitDownloadState({
-        id: videoId,
-        title: displayTitle,
-        dir: outDir,
-        startedAt,
-        updatedAt: new Date().toISOString(),
-        percent: lastPercent,
-        converting,
-        ...patch,
-      });
-    };
-
-    const finish = ({ state, response, error }) => {
-      if (settled) return;
-      settled = true;
-      activeDownloads.delete(videoId);
-      rememberDownload(state);
-      emitDownloadState(state);
-      if (error) {
-        reject(error);
+      if (attempt === 0) {
+        await ytdlp.ensureUpdated();
       } else {
-        resolve(response);
+        // חסימה של יוטיוב נפתרת כמעט תמיד בגרסה חדשה של המנוע ובמטמון נקי
+        await ytdlp.ensureUpdated({ force: true });
+        ytdlp.clearCache();
+        emit({ status: 'starting', percent: 0, converting: false });
       }
-    };
+      if (active.canceled) break;
 
-    const handleOutput = (chunk, includeInErrorBuffer = false) => {
-      const text = chunk.toString();
-      if (includeInErrorBuffer) lastError += text;
+      const result = await runDownloadAttempt({
+        videoId,
+        outDir,
+        extraArgs: DOWNLOAD_ATTEMPTS[attempt],
+        active,
+        onProgress: emit,
+      });
 
-      for (const line of text.split(/\r?\n/).filter(Boolean)) {
-        const progressMatch = line.match(/\[download\]\s+([\d.]+)%/);
-        if (progressMatch) {
-          lastPercent = Math.min(100, parseFloat(progressMatch[1]) || 0);
-          pushState({ status: 'downloading', percent: lastPercent });
-        }
-
-        const extractMatch = line.match(/\[ExtractAudio\]\s+Destination:\s+(.+)/);
-        if (extractMatch) {
-          finalFilePath = extractMatch[1].trim();
-        }
-
-        if (/\[ExtractAudio\]/.test(line)) {
-          converting = true;
-          lastPercent = 100;
-          pushState({ status: 'converting', percent: 100, converting: true });
-        }
-      }
-    };
-
-    pushState({ status: 'starting', percent: 0 });
-
-    proc.stdout.on('data', (chunk) => handleOutput(chunk));
-    proc.stderr.on('data', (chunk) => handleOutput(chunk, true));
-
-    proc.on('close', (code, signal) => {
-      const timestamp = new Date().toISOString();
-
-      if (active.canceled) {
-        const state = {
+      if (result.ok) {
+        const timestamp = new Date().toISOString();
+        finalize({
           id: videoId,
           title: displayTitle,
           dir: outDir,
-          status: 'canceled',
-          percent: lastPercent,
-          startedAt,
-          canceledAt: timestamp,
-          updatedAt: timestamp,
-        };
-        finish({ state, error: new Error('ERR_CANCELED') });
-        return;
-      }
-
-      if (code === 0) {
-        const state = {
-          id: videoId,
-          title: displayTitle,
-          dir: outDir,
-          filePath: finalFilePath || '',
+          filePath: result.filePath || '',
           status: 'completed',
           percent: 100,
           startedAt,
           completedAt: timestamp,
           updatedAt: timestamp,
-        };
-        finish({
-          state,
-          response: { ok: true, dir: outDir, filePath: finalFilePath || '' },
         });
-        return;
+        return { ok: true, dir: outDir, filePath: result.filePath || '' };
       }
 
-      const message = lastError
-        .split(/\r?\n/)
-        .map((line) => line.trim())
-        .filter(Boolean)
-        .pop() || (signal ? `ERR_STOPPED:${signal}` : `ERR_FAILED:${code}`);
+      if (result.canceled || active.canceled) break;
+      lastError = result.error || lastError;
+      if (!shouldRetry(lastError)) break;
+    }
 
-      const state = {
+    const timestamp = new Date().toISOString();
+
+    if (active.canceled) {
+      finalize({
         id: videoId,
         title: displayTitle,
         dir: outDir,
-        status: 'error',
-        percent: lastPercent,
-        error: message,
+        status: 'canceled',
+        percent,
         startedAt,
-        failedAt: timestamp,
+        canceledAt: timestamp,
         updatedAt: timestamp,
-      };
-      finish({ state, error: new Error(message) });
-    });
+      });
+      throw new Error('ERR_CANCELED');
+    }
 
-    proc.on('error', (err) => {
-      const timestamp = new Date().toISOString();
-      const state = {
-        id: videoId,
-        title: displayTitle,
-        dir: outDir,
-        status: 'error',
-        percent: lastPercent,
-        error: err.message,
-        startedAt,
-        failedAt: timestamp,
-        updatedAt: timestamp,
-      };
-      finish({ state, error: err });
+    const message = await describeError(lastError);
+    finalize({
+      id: videoId,
+      title: displayTitle,
+      dir: outDir,
+      status: 'error',
+      percent,
+      error: message,
+      startedAt,
+      failedAt: timestamp,
+      updatedAt: timestamp,
     });
-  });
+    throw new Error(message);
+  } finally {
+    activeDownloads.delete(videoId);
+  }
 });
 
 ipcMain.handle('cancel-download', async (_event, id) => {
   const active = activeDownloads.get(id);
   if (active) {
     active.canceled = true;
-    active.proc.kill();
+    try {
+      active.proc?.kill();
+    } catch {
+      // התהליך כבר הסתיים בין ניסיונות
+    }
   }
   return true;
 });
@@ -390,7 +450,16 @@ function createWindow() {
 }
 
 app.whenReady().then(() => {
+  ytdlp.setPreferredJsRuntime(loadSettings().jsRuntime);
+  ytdlp.setStatusListener((state) => {
+    if (!mainWindow || mainWindow.isDestroyed()) return;
+    mainWindow.webContents.send('engine-state', state);
+  });
+
   createWindow();
+  // מכינים ומעדכנים את מנוע ההורדה ברקע כבר עכשיו
+  ytdlp.warmUp();
+
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow();
   });

@@ -3,6 +3,10 @@
  * מוריד את הבינארים הדרושים (yt-dlp + ffmpeg) לתיקיית bin/ לפי פלטפורמה.
  * שימוש: node scripts/fetch-binaries.js [mac|win|all]
  * ללא ארגומנט - מוריד לפלטפורמה הנוכחית בלבד.
+ *
+ * yt-dlp נמשך מחדש בכל בנייה (refresh) כי יוטיוב שובר גרסאות ישנות תוך שבועות,
+ * ובינארי ישן שנארז באפליקציה מחזיר "HTTP Error 403: Forbidden". ffmpeg יציב,
+ * אז אותו מורידים רק אם הוא חסר.
  */
 const fs = require('fs');
 const path = require('path');
@@ -17,11 +21,13 @@ const TARGETS = {
       url: 'https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp_macos',
       dest: 'bin/mac-arm64/yt-dlp',
       exec: true,
+      refresh: true,
     },
     {
       url: 'https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp_macos',
       dest: 'bin/mac-x64/yt-dlp',
       exec: true,
+      refresh: true,
     },
     {
       url: 'https://github.com/eugeneware/ffmpeg-static/releases/latest/download/ffmpeg-darwin-arm64',
@@ -39,6 +45,7 @@ const TARGETS = {
       url: 'https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp.exe',
       dest: 'bin/win/yt-dlp.exe',
       exec: false,
+      refresh: true,
     },
     {
       url: 'https://github.com/eugeneware/ffmpeg-static/releases/latest/download/ffmpeg-win32-x64',
@@ -81,13 +88,20 @@ async function main() {
     for (const item of items) {
       const dest = path.join(ROOT, item.dest);
       fs.mkdirSync(path.dirname(dest), { recursive: true });
-      if (fs.existsSync(dest) && fs.statSync(dest).size > 1024 * 1024) {
+      if (!item.refresh && fs.existsSync(dest) && fs.statSync(dest).size > 1024 * 1024) {
         console.log(`✓ קיים כבר: ${item.dest}`);
         continue;
       }
       console.log(`מוריד: ${item.url}`);
-      await download(item.url, dest);
-      if (item.exec) fs.chmodSync(dest, 0o755);
+      // מורידים לקובץ זמני כדי לא להשאיר בינארי חצי-כתוב אם הרשת נופלת
+      const temp = `${dest}.download`;
+      await download(item.url, temp);
+      if (fs.statSync(temp).size < 1024 * 1024) {
+        fs.unlinkSync(temp);
+        throw new Error(`הקובץ שהתקבל קטן מדי: ${item.url}`);
+      }
+      if (item.exec) fs.chmodSync(temp, 0o755);
+      fs.renameSync(temp, dest);
       console.log(`✓ נשמר: ${item.dest} (${(fs.statSync(dest).size / 1024 / 1024).toFixed(1)} MB)`);
     }
   }

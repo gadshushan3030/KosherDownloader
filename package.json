@@ -8,6 +8,7 @@
   "license": "Apache-2.0",
   "scripts": {
     "start": "electron .",
+    "test": "node test/run.js",
     "fetch-binaries": "node scripts/fetch-binaries.js",
     "build:mac": "node scripts/fetch-binaries.js mac && electron-builder --mac",
     "build:win": "node scripts/fetch-binaries.js win && electron-builder --win",
@@ -15,8 +16,8 @@
     "share:whatsapp": "bash scripts/share-whatsapp.command"
   },
   "devDependencies": {
-    "electron": "^33.0.0",
-    "electron-builder": "^25.0.0"
+    "electron": "^44.0.0",
+    "electron-builder": "^26.15.3"
   },
   "build": {
     "appId": "com.koshermusic.app",
@@ -28,9 +29,11 @@
     "files": [
       "main.js",
       "preload.js",
+      "ytdlp.js",
       "content-filter.js",
       "renderer/**"
     ],
+    "afterPack": "scripts/adhoc-sign.js",
     "mac": {
       "target": [
         {
